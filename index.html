@@ -328,7 +328,7 @@ function b64enc(str){const b=new TextEncoder().encode(str);let s='';for(let i=0;
 /* ---------- GitHub API (o datos de demo) ---------- */
 async function api(path,opt={}){
   if(DEMO) return demoApi(path,opt);
-  const r=await fetch('https://api.github.com'+path,{...opt,headers:{Authorization:'Bearer '+TOK,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28',...(opt.headers||{})}});
+  const r=await fetch('https://api.github.com'+path,{cache:'no-store',...opt,headers:{Authorization:'Bearer '+TOK,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28',...(opt.headers||{})}});
   if(!r.ok&&r.status!==404){let m='';try{m=(await r.json()).message}catch(e){}throw new Error(r.status+' '+m)}
   return r;
 }
@@ -407,7 +407,11 @@ $('#u-file').onchange=async()=>{upFile=$('#u-file').files[0]||null;$('#u-fitw').
   $('#u-info').textContent=(vid?'Video':'Imagen')+` · ${mb} MB`+(vid?' · se publica como reel (ideal vertical 9:16, entre 5 y 90 segundos)':' · se publica como posteo');
   if(vid&&upFile.size>45*1048576)$('#u-info').textContent+=' · demasiado pesado: máximo 45 MB';};
 $$('input[name=u-mode]').forEach(r=>r.onchange=()=>{const ia=$('input[name=u-mode]:checked').value==='ia';$('#u-ia').hidden=!ia;$('#u-yo').hidden=ia});
-async function shaOf(path){const r=await api(`/repos/${REPO}/contents/${path}?ref=borrador`);if(r.status===404)return undefined;return (await r.json()).sha}
+async function shaIn(path,ref){
+  const dir=path.includes('/')?path.slice(0,path.lastIndexOf('/')):'',name=path.split('/').pop();
+  const r=await api(`/repos/${REPO}/contents/${dir}?ref=${ref}&t=${Date.now()}`);if(r.status===404)return undefined;
+  const list=await r.json();return Array.isArray(list)?(list.find(f=>f.name===name)||{}).sha:undefined}
+const shaOf=path=>shaIn(path,'borrador');
 async function putB64(path,b64,msg){const sha=await shaOf(path);await api(`/repos/${REPO}/contents/${path}`,{method:'PUT',body:JSON.stringify({message:msg,content:b64,branch:'borrador',...(sha?{sha}:{})})})}
 $('#f-up').onsubmit=async e=>{e.preventDefault();if(!upFile)return;
   const vid=upFile.type==='video/mp4',ia=$('input[name=u-mode]:checked').value==='ia',cap=$('#u-cap').value.trim();
@@ -472,7 +476,7 @@ async function logoPng(file,removeWhite){
   const o=document.createElement('canvas');o.width=x1-x0+1;o.height=y1-y0+1;o.getContext('2d').drawImage(c,x0,y0,o.width,o.height,0,0,o.width,o.height);
   return new Promise(r=>o.toBlob(r,'image/png'));
 }
-async function putMain(path,b64,msg){const r=await api(`/repos/${REPO}/contents/${path}`);const sha=r.status===404?undefined:(await r.json()).sha;await api(`/repos/${REPO}/contents/${path}`,{method:'PUT',body:JSON.stringify({message:msg,content:b64,...(sha?{sha}:{})})})}
+async function putMain(path,b64,msg){const sha=await shaIn(path,'main');await api(`/repos/${REPO}/contents/${path}`,{method:'PUT',body:JSON.stringify({message:msg,content:b64,...(sha?{sha}:{})})})}
 $$('[data-lg]').forEach(inp=>inp.onchange=async()=>{const f=inp.files[0];if(!f)return;const path=inp.dataset.lg;
   try{toast('Subiendo logo…');const png=await logoPng(f,$('#lg-bg').checked);await putMain(path,await readB64(png),'panel: logo');inp.value='';
     const el=path.includes('completo')?$('#lg2'):$('#lg1');if(blobUrls[path])URL.revokeObjectURL(blobUrls[path]);blobUrls[path]=URL.createObjectURL(png);el.innerHTML=`<img alt="" src="${blobUrls[path]}">`;toast('Logo actualizado ✓ Se usa desde la próxima publicación.')}
@@ -485,7 +489,7 @@ function renderBank(){
 $('#d-bank').onclick=async e=>{const b=e.target.closest('[data-del]');if(!b)return;const i=+b.dataset.del,ph=prog.banco[i];
   if(!await ask('¿Eliminar foto?',(ph.etiqueta||ph.archivo)+' — se borra del banco.'))return;
   collectDis();prog.banco.splice(i,1);
-  try{if(await saveProg('panel: quita foto')){const r=await api(`/repos/${REPO}/contents/${ph.archivo}`);if(r.status!==404){const sha=(await r.json()).sha;await api(`/repos/${REPO}/contents/${ph.archivo}`,{method:'DELETE',body:JSON.stringify({message:'panel: borra foto',sha})})}renderBank()}}catch(err){toast('Error: '+err.message)}};
+  try{if(await saveProg('panel: quita foto')){const sha=await shaIn(ph.archivo,'main');if(sha){await api(`/repos/${REPO}/contents/${ph.archivo}`,{method:'DELETE',body:JSON.stringify({message:'panel: borra foto',sha})})}renderBank()}}catch(err){toast('Error: '+err.message)}};
 $('#b-addph').onclick=async()=>{const f=$('#d-photo').files[0],lab=$('#d-plab').value.trim();if(!f){toast('Elegí una foto.');return}if(!lab){toast('Escribí qué muestra la foto.');return}
   try{toast('Subiendo foto…');const img=await createImageBitmap(f),sc=Math.min(1,1600/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=Math.round(img.width*sc);c.height=Math.round(img.height*sc);c.getContext('2d').drawImage(img,0,0,c.width,c.height);
     const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',0.9));const slug=lab.toLowerCase().normalize('NFD').replace(/[^\w]+/g,'-').replace(/^-|-$/g,'').slice(0,40)||'foto';
@@ -600,6 +604,7 @@ async function demoApi(path,opt){
   if(path.includes('history.jsonl'))return jres({content:b64enc(demoState.hist),sha:'h'});
   if(opt.method==='PUT'&&path.includes('borrador.json')){demoState.borrador=JSON.parse(b64dec(JSON.parse(opt.body).content));return jres({content:{sha:'b'}})}
   if(opt.method==='PUT')return jres({content:{sha:'m'}});
+  if(/\/contents\/[^.]*\?ref=/.test(path)||/\/contents\/\?ref=/.test(path))return jres([{name:'post.jpg',sha:'m'},{name:'borrador.json',sha:'b'},{name:'logo.png',sha:'l'}]);
   if(path.includes('borrador.json'))return jres({content:b64enc(JSON.stringify(demoState.borrador)),sha:'b'});
   if(/post\.jpg|reel\.mp4/.test(path)&&!(opt.headers&&opt.headers.Accept))return jres({sha:'m'});
   if(path.includes('post.jpg'))return new Response(await (await fetch(DEMO_IMG)).blob());
