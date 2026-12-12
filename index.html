@@ -116,6 +116,8 @@ section[hidden]{display:none}
         <label for="u-file">Imagen (JPG/PNG) o video vertical (MP4)</label>
         <input id="u-file" type="file" accept="image/jpeg,image/png,image/webp,video/mp4" required>
         <p class="mute" id="u-info"></p>
+        <div id="u-fitw" hidden><label for="u-fit">Tu imagen es más alta (o ancha) de lo que acepta Instagram en el feed</label>
+          <select id="u-fit"><option value="ajustar">Ajustar entera, sin recortar (bordes desenfocados)</option><option value="recortar">Recortar el centro</option></select></div>
         <fieldset class="chips" style="border:0;padding:0;margin:12px 0 0">
           <label><input type="radio" name="u-mode" value="ia" checked>Que la IA escriba el texto</label>
           <label><input type="radio" name="u-mode" value="yo">Lo escribo yo</label>
@@ -380,16 +382,27 @@ $('#f-new').onsubmit=async e=>{e.preventDefault();try{await dispatch('generar.ym
 /* ---------- Subir diseño propio ---------- */
 let upFile=null;
 const readB64=blob=>new Promise((ok,ko)=>{const r=new FileReader();r.onload=()=>ok(r.result.split(',')[1]);r.onerror=ko;r.readAsDataURL(blob)});
-async function toJpeg(file){
-  const img=await createImageBitmap(file);let w=img.width,h=img.height,sx=0,sy=0;
-  if(w/h<0.8){const nh=Math.round(w/0.8);sy=Math.round((h-nh)/2);h=nh}       /* más alto que 4:5 → recorta */
-  else if(w/h>1.91){const nw=Math.round(h*1.91);sx=Math.round((w-nw)/2);w=nw}
-  const scale=Math.min(1,1440/w),c=document.createElement('canvas');c.width=Math.round(w*scale);c.height=Math.round(h*scale);
-  const cut=(sx||sy)?' (recortada al formato que acepta Instagram)':'';
-  c.getContext('2d').drawImage(img,sx,sy,w,h,0,0,c.width,c.height);
-  return {blob:await new Promise(r=>c.toBlob(r,'image/jpeg',0.92)),note:cut};
+async function toJpeg(file,mode){
+  /* Instagram acepta en el feed entre 4:5 (vertical) y 1.91:1 (horizontal). */
+  const img=await createImageBitmap(file),r=img.width/img.height;
+  let W=img.width,H=img.height,note='';
+  if(r<0.8){W=Math.round(img.height*0.8)}else if(r>1.91){H=Math.round(img.width/1.91)}
+  const scale=Math.min(1,1440/W),c=document.createElement('canvas');c.width=Math.round(W*scale);c.height=Math.round(H*scale);
+  const g=c.getContext('2d');
+  if(W===img.width&&H===img.height){g.drawImage(img,0,0,c.width,c.height);}
+  else if(mode==='recortar'){
+    const sx=(img.width-W)/2,sy=(img.height-H)/2;g.drawImage(img,Math.max(0,sx),Math.max(0,sy),Math.min(W,img.width),Math.min(H,img.height),0,0,c.width,c.height);note=' (recortada)';
+  }else{
+    /* fondo: el mismo diseño ampliado, desenfocado y oscurecido; encima, el diseño entero */
+    const cov=Math.max(c.width/img.width,c.height/img.height),bw=img.width*cov,bh=img.height*cov;
+    g.filter='blur(28px) brightness(0.55)';g.drawImage(img,(c.width-bw)/2,(c.height-bh)/2,bw,bh);g.filter='none';
+    const fit=Math.min(c.width/img.width,c.height/img.height),fw=img.width*fit,fh=img.height*fit;
+    g.drawImage(img,(c.width-fw)/2,(c.height-fh)/2,fw,fh);note=' (ajustada sin recortar)';
+  }
+  return {blob:await new Promise(res=>c.toBlob(res,'image/jpeg',0.92)),note};
 }
-$('#u-file').onchange=()=>{upFile=$('#u-file').files[0]||null;if(!upFile){$('#u-info').textContent='';return}
+$('#u-file').onchange=async()=>{upFile=$('#u-file').files[0]||null;$('#u-fitw').hidden=true;if(!upFile){$('#u-info').textContent='';return}
+  if(upFile.type!=='video/mp4'){try{const im=await createImageBitmap(upFile),r=im.width/im.height;$('#u-fitw').hidden=!(r<0.8||r>1.91)}catch(e){}}
   const mb=(upFile.size/1048576).toFixed(1),vid=upFile.type==='video/mp4';
   $('#u-info').textContent=(vid?'Video':'Imagen')+` · ${mb} MB`+(vid?' · se publica como reel (ideal vertical 9:16, entre 5 y 90 segundos)':' · se publica como posteo');
   if(vid&&upFile.size>45*1048576)$('#u-info').textContent+=' · demasiado pesado: máximo 45 MB';};
@@ -403,14 +416,14 @@ $('#f-up').onsubmit=async e=>{e.preventDefault();if(!upFile)return;
   $('#u-go').disabled=true;
   try{
     $('#u-st').textContent='Preparando…';
-    let media=upFile,note='';if(!vid){const j=await toJpeg(upFile);media=j.blob;note=j.note}
+    let media=upFile,note='';if(!vid){const j=await toJpeg(upFile,$('#u-fit').value);media=j.blob;note=j.note}
     $('#u-st').textContent='Subiendo…';
     await putB64(vid?'reel.mp4':'post.jpg',await readB64(media),'diseño propio');
     const info={fecha:new Date().toISOString(),formato:vid?'reel':'imagen',pilar:'propio',origen:'propio',
       titular:ia?'':cap.split('\n')[0].slice(0,70),caption:ia?'':cap,pendiente_texto:ia,tema:ia?$('#u-tema').value.trim():'',aviso:''};
     await putB64('borrador.json',b64enc(JSON.stringify(info,null,2)),'diseño propio');
     if(ia)await dispatch('generar.yml',{modo:'texto',tema:info.tema,formato:'auto'});
-    $('#f-up').reset();upFile=null;$('#u-info').textContent='';$('#u-ia').hidden=false;$('#u-yo').hidden=true;$('#f-up').hidden=true;
+    $('#f-up').reset();upFile=null;$('#u-info').textContent='';$('#u-fitw').hidden=true;$('#u-ia').hidden=false;$('#u-yo').hidden=true;$('#f-up').hidden=true;
     toast('Diseño subido'+note+(ia?'. La IA está escribiendo el texto.':'.'));loadHoy();
   }catch(err){toast('No se pudo subir: '+err.message)}
   finally{$('#u-go').disabled=false;$('#u-st').textContent=''}
