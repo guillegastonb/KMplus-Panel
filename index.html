@@ -109,9 +109,18 @@ section[hidden]{display:none}
       <div class="row" style="margin-top:16px">
         <button class="btn pri" id="b-pub">Aprobar y publicar</button>
         <button class="btn" id="b-new">Generar otro</button>
+        <button class="btn" id="b-edit">Editar texto</button>
         <button class="btn" id="b-up">Subir mi diseño</button>
         <button class="btn" id="b-ref" aria-label="Actualizar">Actualizar</button>
       </div>
+      <form id="f-edit" hidden style="margin-top:6px">
+        <p class="mute">Cambiá lo que quieras. Si tocás titular, bajada o botón, la pieza se rehace con tu texto sin volver a generar el video ni la imagen (1 a 2 minutos).</p>
+        <label for="e-tit">Titular (va sobre la imagen o el video)</label><input id="e-tit" maxlength="70">
+        <label for="e-baj">Bajada</label><input id="e-baj" maxlength="110">
+        <label for="e-cta">Texto del botón</label><input id="e-cta" maxlength="30">
+        <label for="e-cap">Texto del posteo (con hashtags)</label><textarea id="e-cap" rows="8"></textarea>
+        <div class="row" style="margin-top:12px"><button class="btn pri" type="submit" id="e-go">Guardar texto</button><button class="btn" type="button" id="e-no">Cancelar</button></div>
+      </form>
       <form id="f-up" hidden style="margin-top:6px">
         <label for="u-file">Imagen (JPG/PNG) o video vertical (MP4)</label>
         <input id="u-file" type="file" accept="image/jpeg,image/png,image/webp,video/mp4" required>
@@ -136,6 +145,10 @@ section[hidden]{display:none}
           <div style="flex:2 1 220px"><label for="n-tema">Motivo (opcional)</label>
             <input id="n-tema" placeholder="ej: navideño, día del padre, calor de verano"></div>
         </div>
+        <label for="n-tit">Titular exacto (opcional)</label>
+        <input id="n-tit" maxlength="70" placeholder="ej: Cargá GNC y ganá una pelota Libertadores">
+        <label for="n-esc">Escena del video o imagen (opcional)</label>
+        <input id="n-esc" placeholder="ej: el playero entrega una pelota de regalo a un cliente en el surtidor">
         <div class="row" style="margin-top:12px"><button class="btn pri" type="submit">Generar ahora</button><span class="mute">Tarda 3 a 10 minutos.</span></div>
       </form>
       <h3 style="font-size:16px;margin:22px 0 4px">Últimas ejecuciones</h3>
@@ -351,7 +364,7 @@ async function loadHoy(){
       const f=new Date(b.fecha);
       $('#h-meta').textContent=`${f.toLocaleDateString('es-AR',{weekday:'long',day:'numeric',month:'long'})} · ${f.toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'})} · ${b.formato==='reel'?'Reel':'Imagen'} · ${PN[b.pilar]||b.pilar}${b.tema?' · '+b.tema:''}${b.estilo?' · estilo '+(SN[b.estilo]||b.estilo):''}${b.layout?' · diseño '+(LN[b.layout]||b.layout):''}`;
       const pend=b.pendiente_texto;
-      $('#h-state').textContent=pub?'Publicado':pend?'Escribiendo texto…':'Esperando tu aprobación';$('#h-state').className='pill'+(pub?'':' warn');
+      $('#h-state').textContent=pub?'Publicado':pend?(b.origen==='propio'?'Escribiendo texto…':'Aplicando tu texto…'):'Esperando tu aprobación';$('#h-state').className='pill'+(pub?'':' warn');
       $('#b-pub').disabled=!!pub||!!pend;
       const isReel=b.formato==='reel', m=$('#h-media');m.className='media'+(isReel?' reel':'');m.textContent='Cargando vista previa…';
       const blob=await getBlob(isReel?'reel.mp4':'post.jpg','borrador');
@@ -374,10 +387,30 @@ async function loadRuns(){
   }catch(e){$('#h-runs').innerHTML=`<li class="mute">${esc(e.message)}</li>`}
 }
 $('#b-pub').onclick=async()=>{if(!await ask('¿Publicar este borrador?','Se publica ahora en Facebook e Instagram de KM+.'))return;try{await dispatch('publicar.yml',{});toast('Publicando… en 1 o 2 minutos aparece en las redes.');setTimeout(loadHoy,4000)}catch(e){toast('Error: '+e.message)}};
-$('#b-new').onclick=()=>{$('#f-new').hidden=!$('#f-new').hidden;$('#f-up').hidden=true};
-$('#b-up').onclick=()=>{$('#f-up').hidden=!$('#f-up').hidden;$('#f-new').hidden=true};
+$('#b-new').onclick=()=>{$('#f-new').hidden=!$('#f-new').hidden;$('#f-up').hidden=true;$('#f-edit').hidden=true};
+$('#b-up').onclick=()=>{$('#f-up').hidden=!$('#f-up').hidden;$('#f-new').hidden=true;$('#f-edit').hidden=true};
+let editSrc=null;
+$('#b-edit').onclick=async()=>{if(!$('#f-edit').hidden){$('#f-edit').hidden=true;return}
+  try{const [bj,cj]=await Promise.all([getText('borrador.json','borrador'),getText('copy.json','borrador')]);if(!bj){toast('No hay borrador para editar.');return}
+    const b=JSON.parse(bj.text),c=cj?JSON.parse(cj.text):{titular:b.titular,bajada:'',cta:''};editSrc={b,c};
+    $('#e-tit').value=c.titular||b.titular||'';$('#e-baj').value=c.bajada||'';$('#e-cta').value=c.cta||'';$('#e-cap').value=b.caption||'';
+    const propio=b.origen==='propio';$('#e-baj').disabled=propio;$('#e-cta').disabled=propio;
+    $('#f-edit').hidden=false;$('#f-new').hidden=true;$('#f-up').hidden=true;$('#e-tit').focus()}catch(e){toast('No se pudo leer el borrador: '+e.message)}};
+$('#e-no').onclick=()=>{$('#f-edit').hidden=true};
+$('#f-edit').onsubmit=async e=>{e.preventDefault();if(!editSrc)return;const {b,c}=editSrc;
+  const n={titular:$('#e-tit').value.trim(),bajada:$('#e-baj').value.trim(),cta:$('#e-cta').value.trim(),caption:$('#e-cap').value.trim()};
+  if(!n.titular||!n.caption){toast('Titular y texto del posteo no pueden quedar vacíos.');return}
+  const visual=b.origen!=='propio'&&(n.titular!==(c.titular||'')||n.bajada!==(c.bajada||'')||n.cta!==(c.cta||''));
+  $('#e-go').disabled=true;
+  try{
+    const c2={...c,titular:n.titular,bajada:n.bajada,cta:n.cta},b2={...b,titular:n.titular,caption:n.caption,pendiente_texto:visual};
+    if(b.origen!=='propio')await putB64('copy.json',b64enc(JSON.stringify(c2,null,2)),'texto editado');
+    await putB64('borrador.json',b64enc(JSON.stringify(b2,null,2)),'texto editado');
+    if(visual)await dispatch('generar.yml',{modo:'retexto',formato:'auto'});
+    $('#f-edit').hidden=true;toast(visual?'Guardado. Rehaciendo la pieza con tu texto (1 a 2 minutos)…':'Texto guardado ✓');loadHoy();
+  }catch(err){toast('No se pudo guardar: '+err.message)}finally{$('#e-go').disabled=false}};
 $('#b-ref').onclick=loadHoy;
-$('#f-new').onsubmit=async e=>{e.preventDefault();try{await dispatch('generar.yml',{formato:$('#n-fmt').value,tema:$('#n-tema').value.trim(),modo:'generar',estilo:$('#n-est').value==='auto'?'':$('#n-est').value});$('#f-new').hidden=true;toast('Generando borrador nuevo… tarda 3 a 10 minutos.');setTimeout(loadHoy,4000)}catch(err){toast('Error: '+err.message)}};
+$('#f-new').onsubmit=async e=>{e.preventDefault();try{await dispatch('generar.yml',{formato:$('#n-fmt').value,tema:$('#n-tema').value.trim(),modo:'generar',estilo:$('#n-est').value==='auto'?'':$('#n-est').value,titular:$('#n-tit').value.trim(),escena:$('#n-esc').value.trim()});$('#f-new').hidden=true;toast('Generando borrador nuevo… tarda 3 a 10 minutos.');setTimeout(loadHoy,4000)}catch(err){toast('Error: '+err.message)}};
 
 /* ---------- Subir diseño propio ---------- */
 let upFile=null;
@@ -607,6 +640,7 @@ async function demoApi(path,opt){
   if(opt.method==='PUT')return jres({content:{sha:'m'}});
   if(/\/contents\/[^.]*\?ref=/.test(path)||/\/contents\/\?ref=/.test(path))return jres([{name:'post.jpg',sha:'m'},{name:'borrador.json',sha:'b'},{name:'logo.png',sha:'l'}]);
   if(path.includes('borrador.json'))return jres({content:b64enc(JSON.stringify(demoState.borrador)),sha:'b'});
+  if(path.includes('copy.json'))return jres({content:b64enc(JSON.stringify({titular:demoState.borrador.titular,bajada:'Tu saldo rinde un 10% más.',cta:'Cargá saldo hoy'})),sha:'c'});
   if(/post\.jpg|reel\.mp4/.test(path)&&!(opt.headers&&opt.headers.Accept))return jres({sha:'m'});
   if(path.includes('post.jpg'))return new Response(await (await fetch(DEMO_IMG)).blob());
   if(/assets\/logo/.test(path))return opt.headers&&opt.headers.Accept?new Response(new Blob([Uint8Array.from(atob(document.querySelector('header .logo img').src.split(',')[1]),c=>c.charCodeAt(0))],{type:'image/png'})):jres({sha:'l'});
