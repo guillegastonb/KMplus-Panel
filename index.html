@@ -235,6 +235,29 @@ section[hidden]{display:none}
     <div class="grid" id="d-lay"></div>
   </div>
   <div class="card" style="margin-top:18px">
+    <h2 style="font-size:24px">Videos (reels)</h2>
+    <label for="d-txv">Texto sobre el video</label>
+    <select id="d-txv">
+      <option value="inicio">Titular solo los primeros 3 segundos, después queda el logo chico</option>
+      <option value="ninguno">Sin texto sobre el video: solo logo chico (el texto va en la placa final)</option>
+      <option value="siempre">Titular durante todo el video</option>
+    </select>
+    <label for="d-mot">Motor de video</label>
+    <select id="d-mot">
+      <option value="google">Google Gemini (Omni / Veo)</option>
+      <option value="fal">fal.ai (Seedance, Kling, Veo y otros)</option>
+    </select>
+    <div id="d-falw"><label for="d-fal">Modelo de fal.ai</label>
+      <select id="d-fal">
+        <option value="bytedance/seedance-2.0/text-to-video">Seedance 2.0 (ByteDance) · muy realista, con audio</option>
+        <option value="fal-ai/kling-video/v2.5-turbo/pro/text-to-video">Kling 2.5 Turbo Pro · movimiento fluido, más económico</option>
+        <option value="fal-ai/veo3.1">Veo 3.1 (Google) vía fal</option>
+        <option value="otro">Otro (escribir el código del modelo)</option>
+      </select>
+      <input id="d-falx" placeholder="código del modelo en fal.ai" hidden style="margin-top:8px">
+      <p class="mute">Necesita el secret <b>FAL_KEY</b> en GitHub. Si fal falla, el sistema prueba con Google automáticamente.</p></div>
+  </div>
+  <div class="card" style="margin-top:18px">
     <h2 style="font-size:24px">Logos</h2>
     <p class="mute">PNG o JPG. Si tiene fondo blanco, el panel lo quita.</p>
     <div class="logos">
@@ -367,11 +390,14 @@ async function loadHoy(){
       $('#h-state').textContent=pub?'Publicado':pend?(b.origen==='propio'?'Escribiendo texto…':'Aplicando tu texto…'):'Esperando tu aprobación';$('#h-state').className='pill'+(pub?'':' warn');
       $('#b-pub').disabled=!!pub||!!pend;
       const isReel=b.formato==='reel', m=$('#h-media');m.className='media'+(isReel?' reel':'');m.textContent='Cargando vista previa…';
-      const blob=await getBlob(isReel?'reel.mp4':'post.jpg','borrador');
+      let blob=null;
+      for(let i=0;i<3&&!blob;i++){try{blob=await getBlob(isReel?'reel.mp4':'post.jpg','borrador')}catch(e){if(i===2)throw e;await new Promise(r=>setTimeout(r,2500))}}
       if(mediaUrl)URL.revokeObjectURL(mediaUrl);
       if(blob){mediaUrl=URL.createObjectURL(blob);m.innerHTML=isReel?`<video src="${mediaUrl}" controls playsinline loop></video>`:`<img alt="Vista previa" src="${mediaUrl}">`}else m.textContent='Sin vista previa';
     }
-  }catch(e){$('#h-state').textContent='Error';$('#h-state').className='pill bad';toast('No se pudo leer el borrador: '+e.message)}
+  }catch(e){$('#h-state').textContent='Reintentá';$('#h-state').className='pill bad';
+    if($('#h-media').textContent.includes('Cargando'))$('#h-media').textContent='No se pudo cargar la vista previa. Tocá Actualizar.';
+    toast('No se pudo cargar el borrador ('+e.message+'). Tocá Actualizar.')}
   loadRuns();
 }
 async function loadRuns(){
@@ -481,9 +507,13 @@ function renderDis(){
   $('#d-lay').innerHTML=Object.keys(LN).map(k=>`<label class="lay"><img alt="" src="${LTH[k]}"><span><input type="checkbox" value="${k}" ${prog.layouts_activos.includes(k)?'checked':''}> ${LN[k]}</span></label>`).join('');
   $('#d-info').innerHTML=prog.info.map(i=>`<div class="info-row"><label class="sw" aria-label="Activo"><input type="checkbox" ${i.activo!==false?'checked':''}><span></span></label><input value="${esc(i.texto)}" aria-label="Dato"><button class="x" type="button" aria-label="Quitar">×</button></div>`).join('')||'';
   $('#d-freq').value=prog.banco_frecuencia;$('#d-freqv').textContent=prog.banco_frecuencia;
+  $('#d-txv').value=prog.texto_video||'inicio';$('#d-mot').value=prog.motor_video||'google';
+  const fm=prog.fal_modelo||'bytedance/seedance-2.0/text-to-video',known=[...$('#d-fal').options].some(o=>o.value===fm);
+  $('#d-fal').value=known?fm:'otro';$('#d-falx').hidden=known;$('#d-falx').value=known?'':fm;
   renderBank();loadLogos();
   $('#n-est').innerHTML=styleOpts('auto','Rotar');
 }
+$('#d-fal').onchange=()=>{$('#d-falx').hidden=$('#d-fal').value!=='otro'};
 $('#d-freq').oninput=()=>{$('#d-freqv').textContent=$('#d-freq').value};
 $('#d-info').onclick=e=>{if(e.target.classList.contains('x'))e.target.parentElement.remove()};
 $('#b-addinfo').onclick=()=>{$('#d-info').insertAdjacentHTML('beforeend','<div class="info-row"><label class="sw" aria-label="Activo"><input type="checkbox" checked><span></span></label><input placeholder="ej: Nuevo: canjeá kilómetros por café en el Shop" aria-label="Dato"><button class="x" type="button" aria-label="Quitar">×</button></div>');$('#d-info .info-row:last-child input:not([type])').focus()};
@@ -494,6 +524,8 @@ function collectDis(){
   prog.layouts_activos=$$('#d-lay input:checked').map(x=>x.value);
   prog.info=$$('#d-info .info-row').map(r=>({texto:r.querySelector('input:not([type])').value.trim(),activo:r.querySelector('input[type=checkbox]').checked})).filter(i=>i.texto);
   prog.banco_frecuencia=+$('#d-freq').value;
+  prog.texto_video=$('#d-txv').value;prog.motor_video=$('#d-mot').value;
+  prog.fal_modelo=$('#d-fal').value==='otro'?($('#d-falx').value.trim()||'bytedance/seedance-2.0/text-to-video'):$('#d-fal').value;
   $$('#d-bank .ph').forEach(el=>{const b=prog.banco[+el.dataset.i];if(b){b.etiqueta=el.querySelector('input:not([type])').value.trim();b.activo=el.querySelector('input[type=checkbox]').checked}});
 }
 $('#b-savedis').onclick=async()=>{collectDis();if(!prog.estilos_activos.length||!prog.layouts_activos.length){toast('Dejá al menos un estilo y un diseño marcados.');return}await saveProg('panel: diseño')};
