@@ -50,6 +50,8 @@ nav button[aria-selected=true]{color:var(--g);border-color:var(--g)}
   <button data-t="prog">Programación</button>
   <button data-t="dis">Diseño</button>
   <button data-t="camp">Campañas</button>
+  <button data-t="inf">Informe</button>
+  <button data-t="band">Bandeja <span id="band-n" class="pill bad" hidden style="margin-left:4px;padding:0 7px"></span></button>
   <button data-t="hist">Historial</button>
   <button data-t="conf">Conexión</button>
 </div></nav>
@@ -317,6 +319,53 @@ section[hidden]{display:none}
   </form>
 </section>
 
+<style>
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:14px 0}
+.kpi{background:var(--bg);border-radius:14px;padding:12px}.kpi b{display:block;font-size:26px;font-weight:800}.kpi span{font-size:13px;color:var(--mute)}
+.kpi i{font-style:normal;font-size:13px;font-weight:700;margin-left:6px}.kpi i.up{color:var(--g)}.kpi i.dn{color:var(--r)}
+.plan,.inbox{list-style:none;padding:0;margin:0}
+.plan li,.inbox li{border-top:1px solid var(--line);padding:14px 0;display:grid;gap:8px}
+.plan .hd,.inbox .hd{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.plan .hd b,.inbox .hd b{flex:1}
+.plan li.descartado,.inbox li.descartado{opacity:.5}
+.inbox blockquote{margin:0;background:var(--bg);border-radius:12px;padding:10px 12px;white-space:pre-wrap}
+.ads dt{font-weight:700;font-size:14px;margin-top:8px}.ads dd{margin:0}
+.tops{list-style:none;padding:0;margin:0;font-size:14px}.tops li{display:flex;gap:10px;padding:8px 0;border-top:1px solid var(--line)}.tops li span:first-child{flex:1}
+</style>
+<section id="v-inf" hidden>
+  <div class="card">
+    <div class="row" style="justify-content:space-between"><h2 style="font-size:24px">Informe semanal</h2><button class="btn" id="b-inf-run">Generar informe y plan ahora</button></div>
+    <p class="mute" id="i-meta">Se genera solo todos los lunes a las 8:00.</p>
+    <div class="kpis" id="i-kpis"></div>
+    <p id="i-res"></p>
+    <h3 style="font-size:16px;margin:16px 0 6px">Qué hacer esta semana</h3><ul id="i-rec"></ul>
+    <p class="aviso" id="i-err" hidden></p>
+  </div>
+  <div class="card" style="margin-top:18px">
+    <div class="row" style="justify-content:space-between"><h2 style="font-size:22px">Plan de publicaciones</h2>
+      <div class="row"><button class="btn" id="b-plan-all">Aprobar todo</button><button class="btn pri" id="b-plan-save">Guardar plan</button></div></div>
+    <p class="mute">Lo que apruebes se usa en el borrador de ese día (igual lo revisás y aprobás antes de que se publique). Si no aprobás nada, ese día sigue la Programación.</p>
+    <ul class="plan" id="i-plan"></ul>
+  </div>
+  <div class="two" style="margin-top:18px">
+    <div class="card"><h2 style="font-size:20px">Anuncio sugerido</h2><p class="mute">Propuesta para crear en Meta. No se gasta nada hasta que vos lo actives.</p><dl class="ads" id="i-ad"></dl></div>
+    <div class="card"><h2 style="font-size:20px">Publicaciones recientes</h2><ul class="tops" id="i-posts"></ul></div>
+  </div>
+</section>
+
+<section id="v-band" hidden>
+  <div class="card">
+    <div class="row" style="justify-content:space-between"><h2 style="font-size:24px">Comentarios y mensajes</h2>
+      <div class="row"><button class="btn" id="b-band-run">Revisar ahora</button><button class="btn pri" id="b-band-send">Enviar respuestas aprobadas</button></div></div>
+    <p class="mute" id="b-meta">Se revisa sola todos los días a las 18:00. Las respuestas están redactadas: editalas si querés, aprobalas y tocá Enviar.</p>
+    <p class="aviso" id="b-err" hidden></p>
+    <div class="chips" id="b-filt" style="margin:8px 0">
+      <label><input type="radio" name="bf" value="pend" checked>Para responder</label>
+      <label><input type="radio" name="bf" value="todo">Todo</label>
+    </div>
+    <ul class="inbox" id="b-list"></ul>
+  </div>
+</section>
 <section id="v-hist" hidden>
   <div class="card">
     <h2 style="font-size:24px">Publicaciones</h2>
@@ -641,14 +690,89 @@ async function loadHist(){
     return `<li><span class="dot ${errs.length?'bad':'ok'}"></span><span><b>${esc(h.titular)}</b><br><span class="mute">${esc(new Date(h.fecha).toLocaleString('es-AR',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}))} · ${h.formato==='reel'?'Reel':'Imagen'} · ${esc(PN[h.pilar]||h.pilar)}</span></span><span class="mute">${errs.length?'Falló: '+esc(errs.join(', ')):'Facebook + Instagram'}</span></li>`}).join('')||'<li class="mute">Todavía no hay publicaciones.</li>';
 }
 
+/* ---------- Informe y plan semanal ---------- */
+let planData=null,planSha=null,bandData=null,bandSha=null;
+const fmtF=d=>new Date(d).toLocaleString('es-AR',{weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+const fmtD=d=>new Date(d+'T12:00:00').toLocaleDateString('es-AR',{weekday:'long',day:'numeric',month:'short'});
+const num=v=>v==null?'—':Number(v).toLocaleString('es-AR');
+function kpi(label,v,prev){let d='';if(v!=null&&prev!=null){const x=v-prev;d=x?`<i class="${x>0?'up':'dn'}">${x>0?'+':''}${num(x)}</i>`:''}return `<div class="kpi"><b>${num(v)}${d}</b><span>${esc(label)}</span></div>`}
+async function loadInf(){
+  $('#i-res').textContent='Cargando…';
+  try{
+    const [fi,fp]=await Promise.all([getText('data/informe.json'),getText('data/plan_semanal.json')]);
+    if(!fi){$('#i-res').textContent='Todavía no hay informe. Tocá "Generar informe y plan ahora" o esperá al lunes.';$('#i-kpis').innerHTML='';}
+    else{
+      const r=JSON.parse(fi.text),ig=r.instagram||{},fb=r.facebook||{},a=r.anterior||{};
+      $('#i-meta').textContent='Generado el '+fmtF(r.fecha)+' · últimos 7 días. Se genera solo todos los lunes a las 8:00.';
+      $('#i-kpis').innerHTML=kpi('Seguidores Instagram',ig.followers_count,a.ig_seguidores)+kpi('Seguidores Facebook',fb.followers_count,a.fb_seguidores)+kpi('Alcance IG (7 días)',ig.reach,a.ig_alcance_7d)+kpi('Visitas al perfil IG',ig.profile_views,a.ig_visitas_perfil_7d)+kpi('Interacciones IG',ig.total_interactions,a.ig_interacciones_7d);
+      $('#i-res').textContent=r.resumen||'';
+      $('#i-rec').innerHTML=(r.recomendaciones||[]).map(x=>`<li>${esc(x)}</li>`).join('');
+      const ad=r.anuncio||{};$('#i-ad').innerHTML=[['Objetivo','objetivo'],['Público','publico'],['Texto','texto'],['Presupuesto','presupuesto'],['Duración','duracion']].map(([l,k])=>ad[k]?`<dt>${l}</dt><dd>${esc(ad[k])}</dd>`:'').join('');
+      $('#i-posts').innerHTML=(r.posts||[]).slice(0,8).map(p=>`<li><span>${p.link?`<a href="${esc(p.link)}" target="_blank" rel="noopener">`:''}${esc((p.texto||'(sin texto)').split('\n')[0].slice(0,60))}${p.link?'</a>':''}<br><span class="mute">${p.red==='instagram'?'Instagram':'Facebook'} · ${p.fecha?new Date(p.fecha).toLocaleDateString('es-AR',{day:'numeric',month:'short'}):''}</span></span><span class="mute">${p.reach!=null?'👁 '+num(p.reach)+' · ':''}❤ ${num(p.likes)} · 💬 ${num(p.comentarios)}</span></li>`).join('')||'<li class="mute">Sin datos</li>';
+      const e=r.errores||[];$('#i-err').hidden=!e.length;$('#i-err').textContent=e.length?'Datos que Meta no entregó (suele ser un permiso faltante del token): '+e.join(' · '):'';
+    }
+    planData=fp?JSON.parse(fp.text):{items:[]};planSha=fp?fp.sha:null;renderPlan();
+  }catch(e){$('#i-res').textContent='Error: '+e.message}
+}
+function renderPlan(){
+  const it=planData.items||[];
+  $('#i-plan').innerHTML=it.map((p,i)=>`<li class="${esc(p.estado)}" data-i="${i}">
+    <div class="hd"><b>${esc(fmtD(p.fecha))}</b><span class="pill">${p.formato==='reel'?'Reel':'Imagen'}</span><span class="pill ${p.estado==='aprobado'?'':p.estado==='descartado'?'bad':'warn'}">${p.estado==='aprobado'?'Aprobado':p.estado==='descartado'?'Descartado':'Propuesto'}</span></div>
+    <div class="two"><div><label>Titular</label><input data-k="titular" value="${esc(p.titular)}" maxlength="70"></div>
+    <div><label>Formato</label><select data-k="formato"><option value="imagen"${p.formato!=='reel'?' selected':''}>Imagen</option><option value="reel"${p.formato==='reel'?' selected':''}>Reel</option></select></div></div>
+    <label>Escena</label><input data-k="escena" value="${esc(p.escena)}">
+    <p class="mute" style="margin:0">${esc(p.idea||'')}${p.porque?' — '+esc(p.porque):''}</p>
+    <div class="row"><button class="btn pri" data-a="aprobado">Aprobar</button><button class="btn" data-a="descartado">Descartar</button></div></li>`).join('')||'<li class="mute">Sin plan todavía.</li>';
+}
+function collectPlan(){$$('#i-plan li[data-i]').forEach(li=>{const p=planData.items[+li.dataset.i];li.querySelectorAll('[data-k]').forEach(el=>p[el.dataset.k]=el.value.trim())})}
+async function savePlan(msg){collectPlan();try{planSha=await putText('data/plan_semanal.json',JSON.stringify(planData,null,2)+'\n',planSha||undefined,msg||'panel: plan semanal');toast('Plan guardado.')}catch(e){toast(/409/.test(e.message)?'El plan cambió mientras lo editabas: se recarga.':'Error: '+e.message);loadInf()}}
+$('#i-plan').onclick=e=>{const b=e.target.closest('button[data-a]');if(!b)return;collectPlan();const p=planData.items[+b.closest('li').dataset.i];p.estado=b.dataset.a;renderPlan();savePlan('panel: plan '+p.fecha+' '+p.estado)};
+$('#b-plan-save').onclick=()=>savePlan();
+$('#b-plan-all').onclick=()=>{collectPlan();(planData.items||[]).forEach(p=>{if(p.estado==='propuesto')p.estado='aprobado'});renderPlan();savePlan('panel: plan aprobado')};
+$('#b-inf-run').onclick=async()=>{try{await dispatch('informe.yml',{});toast('Generando informe y plan… tarda 1 o 2 minutos.');setTimeout(loadInf,90000)}catch(e){toast('Error: '+e.message)}};
+
+/* ---------- Bandeja ---------- */
+async function loadBand(){
+  try{
+    const f=await getText('data/bandeja.json');bandData=f?JSON.parse(f.text):{items:[]};bandSha=f?f.sha:null;
+    $('#b-meta').textContent=(bandData.actualizado?'Última revisión: '+fmtF(bandData.actualizado)+' · ':'')+'Se revisa sola todos los días a las 18:00. Editá la respuesta si querés, aprobala y tocá Enviar.';
+    const e=bandData.errores||[];$('#b-err').hidden=!e.length;$('#b-err').textContent=e.length?'No se pudo leer: '+e.join(' · '):'';
+    renderBand();
+  }catch(e){$('#b-list').innerHTML=`<li class="mute">${esc(e.message)}</li>`}
+}
+function bandCount(){const n=(bandData&&bandData.items||[]).filter(i=>i.estado==='pendiente').length;$('#band-n').hidden=!n;$('#band-n').textContent=n}
+function renderBand(){
+  const todo=$('input[name=bf]:checked').value==='todo';
+  const EST={pendiente:['warn','Pendiente'],aprobado:['','Aprobada'],enviado:['','Enviada'],descartado:['bad','Descartada'],error:['bad','Error']};
+  const it=(bandData.items||[]).map((x,i)=>[x,i]).filter(([x])=>todo||x.estado==='pendiente'||x.estado==='aprobado'||x.estado==='error');
+  $('#b-list').innerHTML=it.map(([x,i])=>{const [c,l]=EST[x.estado]||['',x.estado];const edit=['pendiente','aprobado','error'].includes(x.estado);
+    return `<li class="${esc(x.estado)}" data-i="${i}"><div class="hd"><b>${esc(x.autor)}</b><span class="pill">${x.red==='instagram'?'Instagram':'Facebook'} · ${x.tipo==='mensaje'?'Mensaje':'Comentario'}</span>${x.prioridad==='alta'?'<span class="pill bad">Reclamo</span>':''}<span class="pill ${c}">${l}</span></div>
+    <blockquote>${esc(x.texto)}</blockquote>
+    <span class="mute">${x.fecha?fmtF(x.fecha)+' · ':''}${x.link?`<a href="${esc(x.link)}" target="_blank" rel="noopener">${esc((x.contexto||'Ver publicación').split('\n')[0].slice(0,70))}</a>`:esc(x.contexto||'')}</span>
+    ${x.error?`<p class="aviso" style="margin:0">${esc(x.error)}</p>`:''}
+    ${edit?`<label>Respuesta</label><textarea rows="3" data-k="respuesta">${esc(x.respuesta)}</textarea><div class="row"><button class="btn pri" data-a="aprobado">${x.estado==='aprobado'?'Aprobada ✓':'Aprobar'}</button><button class="btn" data-a="descartado">Descartar</button></div>`:(x.respuesta?`<span class="mute">Respuesta: ${esc(x.respuesta)}</span>`:'')}</li>`}).join('')||`<li class="mute">${todo?'Todavía no hay comentarios ni mensajes.':'No hay nada pendiente. 👌'}</li>`;
+  bandCount();
+}
+function collectBand(){$$('#b-list li[data-i]').forEach(li=>{const t=li.querySelector('[data-k]');if(t)bandData.items[+li.dataset.i].respuesta=t.value.trim()})}
+async function saveBand(){collectBand();bandSha=await putText('data/bandeja.json',JSON.stringify(bandData,null,2)+'\n',bandSha||undefined,'panel: bandeja')}
+$('#b-filt').onchange=()=>{collectBand();renderBand()};
+$('#b-list').onclick=async e=>{const b=e.target.closest('button[data-a]');if(!b)return;collectBand();const x=bandData.items[+b.closest('li').dataset.i];
+  if(b.dataset.a==='aprobado'&&!x.respuesta){toast('Escribí una respuesta antes de aprobar.');return}
+  x.estado=b.dataset.a;delete x.error;renderBand();try{await saveBand()}catch(err){toast(/409/.test(err.message)?'Llegaron mensajes nuevos: se recarga la bandeja.':'Error: '+err.message);loadBand()}};
+$('#b-band-send').onclick=async()=>{collectBand();const n=(bandData.items||[]).filter(i=>i.estado==='aprobado').length;
+  if(!n){toast('No hay respuestas aprobadas.');return}
+  if(!await ask(`¿Enviar ${n} respuesta${n>1?'s':''}?`,'Se publican ahora en Instagram y Facebook de KM+ con la cuenta de la página.'))return;
+  try{await saveBand();await dispatch('responder.yml',{});toast('Enviando… en 1 minuto se actualiza.');setTimeout(loadBand,60000)}catch(e){toast('Error: '+e.message)}};
+$('#b-band-run').onclick=async()=>{try{await dispatch('bandeja.yml',{});toast('Revisando comentarios y mensajes… tarda 1 minuto.');setTimeout(loadBand,70000)}catch(e){toast('Error: '+e.message)}};
+
 /* ---------- Navegación y arranque ---------- */
-const views=['hoy','prog','dis','camp','hist','conf'];
+const views=['hoy','prog','dis','camp','inf','band','hist','conf'];
 function show(v){views.forEach(x=>$('#v-'+x).hidden=x!==v);$$('#tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.t===v));
-  if(v==='hoy')loadHoy();if(v==='dis')renderDis();if(v==='hist')loadHist().catch(e=>toast(e.message));if(v==='conf')$('#cf-info').textContent=DEMO?'Modo demo: no hay conexión real.':`Conectado a ${REPO}. El token está guardado solo en este navegador.`;}
+  if(v==='hoy')loadHoy();if(v==='inf')loadInf();if(v==='band')loadBand();if(v==='dis')renderDis();if(v==='hist')loadHist().catch(e=>toast(e.message));if(v==='conf')$('#cf-info').textContent=DEMO?'Modo demo: no hay conexión real.':`Conectado a ${REPO}. El token está guardado solo en este navegador.`;}
 $('#tabs').onclick=e=>{const b=e.target.closest('button');if(b)show(b.dataset.t)};
 async function start(){
   $('#v-setup').hidden=true;$('#tabs').hidden=false;$('#who').textContent=DEMO?'Demo':REPO;
-  try{await loadProg();show('hoy')}catch(e){toast('Error al conectar: '+e.message);if(!DEMO){$('#tabs').hidden=true;$('#v-setup').hidden=false;$('#s-msg').textContent='No se pudo conectar: '+e.message}}
+  try{await loadProg();const h=location.hash.slice(1);show(views.includes(h)&&h!=='conf'?h:'hoy');if(h!=='band')getText('data/bandeja.json').then(f=>{if(f){bandData=JSON.parse(f.text);bandSha=f.sha;bandCount()}}).catch(()=>{})}catch(e){toast('Error al conectar: '+e.message);if(!DEMO){$('#tabs').hidden=true;$('#v-setup').hidden=false;$('#s-msg').textContent='No se pudo conectar: '+e.message}}
 }
 $('#f-setup').onsubmit=async e=>{e.preventDefault();REPO=$('#s-repo').value.trim().replace(/^https?:\/\/github\.com\//,'').replace(/\/$/,'');TOK=$('#s-tok').value.trim();
   if(!REPO.includes('/')||!TOK){$('#s-msg').textContent='Completá repositorio y token.';return}
@@ -677,6 +801,9 @@ async function demoApi(path,opt){
   if(path.includes('post.jpg'))return new Response(await (await fetch(DEMO_IMG)).blob());
   if(/assets\/logo/.test(path))return opt.headers&&opt.headers.Accept?new Response(new Blob([Uint8Array.from(atob(document.querySelector('header .logo img').src.split(',')[1]),c=>c.charCodeAt(0))],{type:'image/png'})):jres({sha:'l'});
   if(/assets\/banco/.test(path))return opt.headers&&opt.headers.Accept?new Response(new Blob([Uint8Array.from(atob(DEMO_IMG.split(',')[1]),c=>c.charCodeAt(0))],{type:'image/jpeg'})):jres({sha:'f'});
+  if(path.includes('informe.json'))return jres({content:b64enc(JSON.stringify({fecha:new Date().toISOString(),instagram:{followers_count:31,reach:1840,profile_views:96,total_interactions:212},facebook:{followers_count:9},anterior:{ig_seguidores:4,fb_seguidores:2,ig_alcance_7d:310,ig_visitas_perfil_7d:12,ig_interacciones_7d:40},resumen:'Semana de arranque: Instagram pasó de 4 a 31 seguidores gracias al aviso a los clientes registrados. El reel del sorteo fue lo que más alcance tuvo.',recomendaciones:['Repetir el push a clientes registrados pidiendo que sigan la cuenta.','Publicar reels entre 18 y 20 hs.'],anuncio:{objetivo:'Mensajes por WhatsApp',publico:'18-60 años, 4 km alrededor de las dos estaciones',texto:'Cargá GNC con KM+ y llevate 10% extra.',presupuesto:'$5.000 por día',duracion:'7 días'},posts:[{red:'instagram',texto:'Gana una de las 10 pelotas',fecha:new Date().toISOString(),reach:820,likes:41,comentarios:6,link:'#'}],errores:[]})),sha:'i'});
+  if(path.includes('plan_semanal.json')){if(opt.method==='PUT')return jres({content:{sha:'p2'}});const d=n=>new Date(Date.now()+n*864e5).toISOString().slice(0,10);return jres({content:b64enc(JSON.stringify({items:[{fecha:d(1),formato:'reel',tema:'ahorro',titular:'Llená con GNC y ahorrá',escena:'Taxista cargando GNC al atardecer',idea:'Comparar costo GNC vs nafta',porque:'Martes: contenido de ahorro',estado:'propuesto'},{fecha:d(2),formato:'imagen',tema:'oblea',titular:'¿Se te vence la oblea?',escena:'Conductor mirando Mi Garage',idea:'Recordatorio de oblea con Mi Garage',porque:'Útil',estado:'aprobado'}]})),sha:'p'})}
+  if(path.includes('bandeja.json')){if(opt.method==='PUT')return jres({content:{sha:'b2'}});return jres({content:b64enc(JSON.stringify({actualizado:new Date().toISOString(),errores:[],items:[{id:'1',tipo:'comentario',red:'instagram',autor:'@juan.taxi',texto:'¿Cómo participo del sorteo?',fecha:new Date().toISOString(),contexto:'Gana una de las 10 pelotas',link:'#',respuesta:'¡Hola Juan! Cargá GNC con la app KM+ y sumás chances. Bases en kmplus.com.ar/sorteo',prioridad:'normal',estado:'pendiente'},{id:'2',tipo:'mensaje',red:'facebook',autor:'Laura P.',texto:'Me descontaron dos veces el saldo',fecha:new Date().toISOString(),contexto:'Mensaje privado',respuesta:'Hola Laura, lamentamos el inconveniente. ¿Nos pasás tu mail de registro para revisarlo?',prioridad:'alta',estado:'pendiente'}]})),sha:'b'})}
   if(path.includes('/actions/runs'))return jres({workflow_runs:[{name:'1 - Generar borrador KM+',status:'completed',conclusion:'success',created_at:new Date(Date.now()-3.6e6).toISOString(),event:'schedule',html_url:'#'},{name:'2 - Aprobar y publicar KM+',status:'completed',conclusion:'success',created_at:new Date(Date.now()-9e7).toISOString(),event:'workflow_dispatch',html_url:'#'}]});
   if(path.includes('/dispatches'))return new Response(null,{status:204});
   return jres({},404);
