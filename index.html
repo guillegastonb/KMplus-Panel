@@ -144,6 +144,7 @@ section[hidden]{display:none}
           <div style="flex:1 1 140px"><label for="n-fmt">Formato</label>
             <select id="n-fmt"><option value="auto">Según programación</option><option value="imagen">Imagen</option><option value="reel">Reel (video)</option></select></div>
           <div style="flex:1 1 160px"><label for="n-est">Estilo</label><select id="n-est"></select></div>
+          <div style="flex:1 1 170px"><label for="n-cre">Tipo de video</label><select id="n-cre"><option value="">Rotar solo</option><option value="sketch">Sketch de humor</option><option value="a_camara">Personaje a cámara</option><option value="pov">POV del conductor</option><option value="reaccion">Reacción</option><option value="antes_despues">Antes y después</option><option value="tutorial">Mini tutorial</option><option value="cinematico">Cinematográfico</option><option value="testimonio">Testimonio</option></select></div>
           <div style="flex:2 1 220px"><label for="n-tema">Motivo (opcional)</label>
             <input id="n-tema" placeholder="ej: navideño, día del padre, calor de verano"></div>
         </div>
@@ -434,7 +435,7 @@ async function loadHoy(){
       $('#h-tit').textContent=b.titular||'(escribiendo título…)';$('#h-cap').textContent=b.caption||'La IA está escribiendo el texto… tarda 1 o 2 minutos.';
       $('#h-aviso').hidden=!b.aviso;$('#h-aviso').textContent=b.aviso?'⚠ '+b.aviso:'';
       const f=new Date(b.fecha);
-      $('#h-meta').textContent=`${f.toLocaleDateString('es-AR',{weekday:'long',day:'numeric',month:'long'})} · ${f.toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'})} · ${b.formato==='reel'?'Reel':'Imagen'} · ${PN[b.pilar]||b.pilar}${b.tema?' · '+b.tema:''}${b.estilo?' · estilo '+(SN[b.estilo]||b.estilo):''}${b.layout?' · diseño '+(LN[b.layout]||b.layout):''}`;
+      $('#h-meta').textContent=`${f.toLocaleDateString('es-AR',{weekday:'long',day:'numeric',month:'long'})} · ${f.toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'})} · ${b.formato==='reel'?'Reel':'Imagen'} · ${PN[b.pilar]||b.pilar}${b.tema?' · '+b.tema:''}${b.creativo?' · video '+b.creativo.replace('_',' '):''}${b.personaje?' · con '+b.personaje:''}${b.estilo?' · estilo '+(SN[b.estilo]||b.estilo):''}${b.layout?' · diseño '+(LN[b.layout]||b.layout):''}`;
       const pend=b.pendiente_texto;
       $('#h-state').textContent=pub?'Publicado':pend?(b.origen==='propio'?'Escribiendo texto…':'Aplicando tu texto…'):'Esperando tu aprobación';$('#h-state').className='pill'+(pub?'':' warn');
       $('#b-pub').disabled=!!pub||!!pend;
@@ -485,7 +486,7 @@ $('#f-edit').onsubmit=async e=>{e.preventDefault();if(!editSrc)return;const {b,c
     $('#f-edit').hidden=true;toast(visual?'Guardado. Rehaciendo la pieza con tu texto (1 a 2 minutos)…':'Texto guardado ✓');loadHoy();
   }catch(err){toast('No se pudo guardar: '+err.message)}finally{$('#e-go').disabled=false}};
 $('#b-ref').onclick=loadHoy;
-$('#f-new').onsubmit=async e=>{e.preventDefault();try{await dispatch('generar.yml',{formato:$('#n-fmt').value,tema:$('#n-tema').value.trim(),modo:'generar',estilo:$('#n-est').value==='auto'?'':$('#n-est').value,titular:$('#n-tit').value.trim(),escena:$('#n-esc').value.trim()});$('#f-new').hidden=true;toast('Generando borrador nuevo… tarda 3 a 10 minutos.');setTimeout(loadHoy,4000)}catch(err){toast('Error: '+err.message)}};
+$('#f-new').onsubmit=async e=>{e.preventDefault();try{await dispatch('generar.yml',{formato:$('#n-fmt').value,tema:$('#n-tema').value.trim(),modo:'generar',estilo:$('#n-est').value==='auto'?'':$('#n-est').value,titular:$('#n-tit').value.trim(),escena:$('#n-esc').value.trim(),creativo:$('#n-cre').value});$('#f-new').hidden=true;toast('Generando borrador nuevo… tarda 3 a 10 minutos.');setTimeout(loadHoy,4000)}catch(err){toast('Error: '+err.message)}};
 
 /* ---------- Subir diseño propio ---------- */
 let upFile=null;
